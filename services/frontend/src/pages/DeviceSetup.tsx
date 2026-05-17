@@ -15,6 +15,7 @@ import {
 import type {
   DeviceType,
   EdgeStatus,
+  ConnectionTestResult,
   ParameterTemplate,
   DeviceDetail,
   DeviceParameter,
@@ -98,6 +99,49 @@ function edgeStatusLabel(status: EdgeStatus | undefined): string {
 
 function isEdgeOnline(status: EdgeStatus | undefined): boolean {
   return !!status && status.status === 'online' && !status.is_stale
+}
+
+// ── Test result badge ─────────────────────────────────────────────────────────
+
+function TestResultBadge({ result }: { result: ConnectionTestResult | undefined }) {
+  if (!result) return null
+
+  const colorMap: Record<string, string> = {
+    pending: 'var(--text-muted)',
+    ok:      'var(--primary)',
+    failed:  'var(--danger, #ef4444)',
+    timeout: 'var(--warn, #d97706)',
+  }
+  const labelMap: Record<string, string> = {
+    pending: 'Testing…',
+    ok:      `OK — ${result.latency_ms != null ? `${result.latency_ms} ms` : 'reachable'}`,
+    failed:  result.error ?? 'Unreachable',
+    timeout: 'No response from edge (30 s)',
+  }
+
+  const color = colorMap[result.status] ?? 'var(--text-muted)'
+
+  return (
+    <div style={{ marginTop: 8, fontSize: 11, color, display: 'flex', gap: 6, alignItems: 'center' }}>
+      {result.status === 'pending' && (
+        <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
+                       background: color, animation: 'pulse 1s infinite' }} />
+      )}
+      {result.status === 'ok' && <span>✓</span>}
+      {(result.status === 'failed' || result.status === 'timeout') && <span>✗</span>}
+      <span>{labelMap[result.status]}</span>
+      {result.status === 'ok' && result.icmp_ok && result.tcp_ok && (
+        <span style={{ color: 'var(--text-light)', fontFamily: 'var(--font-mono)' }}>
+          ping ✓ · port ✓
+        </span>
+      )}
+      {result.status === 'ok' && result.icmp_ok && !result.tcp_ok && (
+        <span style={{ color: 'var(--warn, #d97706)', fontFamily: 'var(--font-mono)' }}>
+          ping ✓ · port ✗
+        </span>
+      )}
+    </div>
+  )
 }
 
 // ── Step indicator ────────────────────────────────────────────────────────────
@@ -359,6 +403,15 @@ export const DeviceSetup: React.FC = () => {
   const [pendingParams, setPendingParams] = useState<CustomParameterPayload[]>([])
   const [showAddParam, setShowAddParam] = useState(false)
 
+  // ── Connection test state ─────────────────────────────────────────────────
+
+  // test_id keyed by connection.id
+  const [testIds, setTestIds] = useState<Record<string, string>>({})
+  // latest polled result keyed by connection.id
+  const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult>>({})
+  // polling interval ref keyed by connection.id
+  const pollRefs = React.useRef<Record<string, ReturnType<typeof setInterval>>>({})
+
   // ── Queries ───────────────────────────────────────────────────────────────
 
   const { data: deviceTypes = [] } = useQuery({
@@ -461,6 +514,44 @@ export const DeviceSetup: React.FC = () => {
     refetchConns()
     queryClient.invalidateQueries({ queryKey: ['plc-connections', siteId] })
   }
+
+  const handleTriggerTest = async (conn: PlcConnection) => {
+    try {
+      const { test_id } = await plcConnectionsApi.triggerTest(conn.id)
+      setTestIds((prev) => ({ ...prev, [conn.id]: test_id }))
+      setTestResults((prev) => ({ ...prev, [conn.id]: { test_id, status: 'pending' } }))
+
+      // Poll every 1 s, stop on result or after 32 s
+      const startedAt = Date.now()
+      const interval = setInterval(async () => {
+        try {
+          const result = await plcConnectionsApi.pollTestResult(conn.id, test_id)
+          setTestResults((prev) => ({ ...prev, [conn.id]: result }))
+          if (result.status !== 'pending' || Date.now() - startedAt > 32_000) {
+            clearInterval(interval)
+            delete pollRefs.current[conn.id]
+          }
+        } catch {
+          clearInterval(interval)
+          delete pollRefs.current[conn.id]
+        }
+      }, 1000)
+      pollRefs.current[conn.id] = interval
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail ?? 'Failed to start test'
+      setTestResults((prev) => ({
+        ...prev,
+        [conn.id]: { test_id: '', status: 'failed', error: msg },
+      }))
+    }
+  }
+
+  // Clean up polling intervals on unmount
+  React.useEffect(() => {
+    return () => {
+      Object.values(pollRefs.current).forEach(clearInterval)
+    }
+  }, [])
 
   const tierColor = (tier: string) => {
     if (tier === 'fixed') return 'var(--primary)'
@@ -698,6 +789,26 @@ export const DeviceSetup: React.FC = () => {
                           {conn.protocol === 'modbus_tcp' && (
                             <span style={{ marginLeft: 12, color: 'var(--text-light)' }}>Unit {conn.unit_id}</span>
                           )}
+                        </div>
+                        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <button
+                            disabled={!isEdgeOnline(edgeStatus) || testResults[conn.id]?.status === 'pending'}
+                            onClick={(e) => { e.stopPropagation(); handleTriggerTest(conn) }}
+                            style={{
+                              padding: '4px 12px',
+                              fontSize: 11,
+                              background: 'var(--surface2)',
+                              border: '1px solid var(--border)',
+                              borderRadius: 'var(--radius-sm)',
+                              cursor: isEdgeOnline(edgeStatus) ? 'pointer' : 'not-allowed',
+                              opacity: isEdgeOnline(edgeStatus) ? 1 : 0.4,
+                              fontFamily: 'var(--font-body)',
+                              color: 'var(--text-muted)',
+                            }}
+                          >
+                            {testResults[conn.id]?.status === 'pending' ? 'Testing…' : 'Test Connection'}
+                          </button>
+                          <TestResultBadge result={testResults[conn.id]} />
                         </div>
                       </div>
                       {selected && (
