@@ -203,6 +203,7 @@ async def run() -> None:
             "active_devices":  scheduler.active_device_count,
             "active_plcs":     driver_manager.active_count,
             "connected_plcs":  driver_manager.connected_count,
+            "plc_status":      driver_manager.status_summary(),
         },
     )
     log.info(

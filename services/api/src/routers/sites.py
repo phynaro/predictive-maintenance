@@ -77,6 +77,7 @@ async def get_edge_status(
     # Prefer the in-memory store (updated live from MQTT)
     snap = get_edge_status_store().get(edge_id)
     if snap is not None:
+        from ..schemas import PlcConnectionStatus
         return EdgeStatusResponse(
             edge_id=edge_id,
             status=snap.status,
@@ -85,6 +86,9 @@ async def get_edge_status(
             applied_config_version=snap.applied_config_version,
             active_devices=snap.active_devices,
             connected_plcs=snap.connected_plcs,
+            plc_statuses=[
+                PlcConnectionStatus(**s) for s in snap.plc_statuses
+            ],
         )
 
     # Cold-start fallback: read from DB

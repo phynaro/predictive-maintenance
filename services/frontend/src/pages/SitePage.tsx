@@ -10,7 +10,7 @@ import { deviceTypesApi } from '../api/deviceTypes'
 import { plcConnectionsApi } from '../api/plcConnections'
 import { useAppStore } from '../store/app'
 import { useSiteWebSocket } from '../hooks/useWebSocket'
-import type { PlcConnection, PlcProtocol, PlcConnectionCreatePayload } from '../types'
+import type { PlcConnection, PlcProtocol, PlcConnectionCreatePayload, EdgeStatus } from '../types'
 
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
@@ -51,11 +51,12 @@ const DEFAULT_PORT: Record<PlcProtocol, number> = {
 
 interface PlcRowProps {
   conn: PlcConnection
+  isConnected?: boolean
   onUpdated: () => void
   onDeleted: () => void
 }
 
-function PlcRow({ conn, onUpdated, onDeleted }: PlcRowProps) {
+function PlcRow({ conn, isConnected, onUpdated, onDeleted }: PlcRowProps) {
   const [editing, setEditing] = useState(false)
   const [name, setName]       = useState(conn.name)
   const [host, setHost]       = useState(conn.host)
@@ -68,7 +69,9 @@ function PlcRow({ conn, onUpdated, onDeleted }: PlcRowProps) {
         name: name.trim(),
         host: host.trim(),
         port: parseInt(port) || conn.port,
-        unit_id: parseInt(unitId) || conn.unit_id,
+        ...(conn.protocol === 'modbus_tcp'
+          ? { unit_id: parseInt(unitId) || conn.unit_id }
+          : {}),
       }),
     onSuccess: () => { setEditing(false); onUpdated() },
   })
@@ -96,7 +99,14 @@ function PlcRow({ conn, onUpdated, onDeleted }: PlcRowProps) {
           gap: 10,
         }}
       >
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr 1fr', gap: 10 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns:
+              conn.protocol === 'modbus_tcp' ? '2fr 2fr 1fr 1fr' : '2fr 2fr 1fr',
+            gap: 10,
+          }}
+        >
           <div>
             <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Name</div>
             <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} />
@@ -109,10 +119,12 @@ function PlcRow({ conn, onUpdated, onDeleted }: PlcRowProps) {
             <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Port</div>
             <input style={monoInput} value={port} onChange={(e) => setPort(e.target.value)} />
           </div>
-          <div>
-            <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Unit ID</div>
-            <input style={monoInput} value={unitId} onChange={(e) => setUnitId(e.target.value)} />
-          </div>
+          {conn.protocol === 'modbus_tcp' && (
+            <div>
+              <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Unit ID</div>
+              <input style={monoInput} value={unitId} onChange={(e) => setUnitId(e.target.value)} />
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button
@@ -170,6 +182,19 @@ function PlcRow({ conn, onUpdated, onDeleted }: PlcRowProps) {
     >
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
+          {isConnected !== undefined && (
+            <span
+              title={isConnected ? 'Connected' : 'Disconnected'}
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                flexShrink: 0,
+                background: isConnected ? 'var(--primary)' : 'var(--danger)',
+                boxShadow: isConnected ? '0 0 4px var(--primary)' : undefined,
+              }}
+            />
+          )}
           <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{conn.name}</span>
           <span
             style={{
@@ -244,7 +269,8 @@ function AddPlcForm({ siteId, onCreated, onCancel }: { siteId: string; onCreated
         protocol: form.protocol,
         host:     form.host.trim(),
         port:     parseInt(form.port) || DEFAULT_PORT[form.protocol],
-        unit_id:  parseInt(form.unit_id) || 1,
+        unit_id:
+          form.protocol === 'modbus_tcp' ? parseInt(form.unit_id) || 1 : 1,
       } as PlcConnectionCreatePayload),
     onSuccess: onCreated,
   })
@@ -265,7 +291,14 @@ function AddPlcForm({ siteId, onCreated, onCancel }: { siteId: string; onCreated
       }}
     >
       <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--primary)' }}>New PLC Connection</div>
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.5fr 1fr 1fr', gap: 10 }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns:
+            form.protocol === 'modbus_tcp' ? '2fr 1.5fr 1fr 1fr' : '2fr 1.5fr 1fr',
+          gap: 10,
+        }}
+      >
         <div>
           <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Name *</div>
           <input style={inputStyle} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Main Panel PLC-01" autoFocus />
@@ -278,10 +311,12 @@ function AddPlcForm({ siteId, onCreated, onCancel }: { siteId: string; onCreated
           <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Port</div>
           <input style={monoInput} value={form.port} onChange={(e) => set('port', e.target.value)} />
         </div>
-        <div>
-          <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Unit ID</div>
-          <input style={monoInput} value={form.unit_id} onChange={(e) => set('unit_id', e.target.value)} />
-        </div>
+        {form.protocol === 'modbus_tcp' && (
+          <div>
+            <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Unit ID</div>
+            <input style={monoInput} value={form.unit_id} onChange={(e) => set('unit_id', e.target.value)} />
+          </div>
+        )}
       </div>
       <div>
         <div style={{ fontSize: 10, color: 'var(--text-light)', marginBottom: 3 }}>Protocol</div>
@@ -364,6 +399,13 @@ export const SitePage: React.FC = () => {
     queryKey: ['plc-connections', siteId],
     queryFn: () => plcConnectionsApi.list(siteId!),
     enabled: !!siteId,
+  })
+
+  const { data: edgeStatus } = useQuery<EdgeStatus>({
+    queryKey: ['edge-status', siteId],
+    queryFn: () => sitesApi.getEdgeStatus(siteId!),
+    enabled: !!siteId,
+    refetchInterval: 30_000,
   })
 
   const invalidateConns = () => {
@@ -493,14 +535,18 @@ export const SitePage: React.FC = () => {
               </div>
             )}
 
-            {plcConnections.map((conn) => (
-              <PlcRow
-                key={conn.id}
-                conn={conn}
-                onUpdated={invalidateConns}
-                onDeleted={invalidateConns}
-              />
-            ))}
+            {plcConnections.map((conn) => {
+              const plcStatus = edgeStatus?.plc_statuses?.find((s) => s.connection_id === conn.id)
+              return (
+                <PlcRow
+                  key={conn.id}
+                  conn={conn}
+                  isConnected={plcStatus ? plcStatus.is_connected : undefined}
+                  onUpdated={invalidateConns}
+                  onDeleted={invalidateConns}
+                />
+              )
+            })}
 
             {showAddPlc ? (
               <AddPlcForm

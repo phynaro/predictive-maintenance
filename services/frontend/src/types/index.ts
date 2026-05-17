@@ -55,6 +55,11 @@ export interface Site {
   edges?: Edge[]
 }
 
+export interface PlcConnectionStatus {
+  connection_id: string
+  is_connected: boolean
+}
+
 export interface EdgeStatus {
   edge_id: string
   status: 'online' | 'offline' | 'unknown'
@@ -63,6 +68,7 @@ export interface EdgeStatus {
   applied_config_version: number | null
   active_devices: number | null
   connected_plcs: number | null
+  plc_statuses: PlcConnectionStatus[]
 }
 
 export interface ConnectionTestResult {

@@ -427,6 +427,11 @@ class ConfigPushResponse(BaseModel):
 
 # ── Edge status ───────────────────────────────────────────────────────────────
 
+class PlcConnectionStatus(BaseModel):
+    connection_id: str
+    is_connected:  bool
+
+
 class EdgeStatusResponse(BaseModel):
     edge_id:                 str
     status:                  str           # "online" | "offline" | "unknown"
@@ -435,6 +440,7 @@ class EdgeStatusResponse(BaseModel):
     applied_config_version:  Optional[int]
     active_devices:          Optional[int]
     connected_plcs:          Optional[int]
+    plc_statuses:            list[PlcConnectionStatus] = []
 
 
 # ── Connection test ───────────────────────────────────────────────────────────

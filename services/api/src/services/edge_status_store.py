@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 STALE_THRESHOLD_S = 90.0
@@ -15,6 +15,7 @@ class EdgeStatusSnapshot:
     applied_config_version: Optional[int]
     active_devices: Optional[int]
     connected_plcs: Optional[int]
+    plc_statuses: list[dict] = field(default_factory=list)  # [{connection_id, is_connected}]
 
     @property
     def is_stale(self) -> bool:
@@ -33,6 +34,7 @@ class EdgeStatusStore:
             applied_config_version=payload.get("config_version"),
             active_devices=payload.get("active_devices"),
             connected_plcs=payload.get("connected_plcs"),
+            plc_statuses=payload.get("plc_status", []),
         )
         self._data[edge_id] = snap
         return snap

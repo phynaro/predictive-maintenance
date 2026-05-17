@@ -270,7 +270,8 @@ function CreateConnectionForm({
         protocol: form.protocol,
         host:     form.host.trim(),
         port:     parseInt(form.port) || DEFAULT_PORT[form.protocol],
-        unit_id:  parseInt(form.unit_id) || 1,
+        unit_id:
+          form.protocol === 'modbus_tcp' ? parseInt(form.unit_id) || 1 : 1,
       }),
     onSuccess: onCreated,
   })
@@ -336,7 +337,7 @@ function CreateConnectionForm({
             placeholder="192.168.1.100"
           />
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: form.protocol === 'modbus_tcp' ? '1fr 1fr' : '1fr', gap: 8 }}>
           <div>
             <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
               Port
@@ -347,16 +348,18 @@ function CreateConnectionForm({
               onChange={(e) => setField('port', e.target.value)}
             />
           </div>
-          <div>
-            <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
-              Unit ID
-            </label>
-            <input
-              style={monoInputStyle}
-              value={form.unit_id}
-              onChange={(e) => setField('unit_id', e.target.value)}
-            />
-          </div>
+          {form.protocol === 'modbus_tcp' && (
+            <div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                Unit ID
+              </label>
+              <input
+                style={monoInputStyle}
+                value={form.unit_id}
+                onChange={(e) => setField('unit_id', e.target.value)}
+              />
+            </div>
+          )}
         </div>
       </div>
 
