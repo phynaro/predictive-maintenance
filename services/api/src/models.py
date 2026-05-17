@@ -314,10 +314,7 @@ class DeviceAppliedTemplate(Base):
     )
     applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    template: Mapped["MetadataTemplate"] = relationship(
-        "MetadataTemplate",
-        lazy="joined",
-    )
+    template: Mapped["MetadataTemplate"] = relationship("MetadataTemplate")
 
 
 # ── Alert rules ───────────────────────────────────────────────────────────────
