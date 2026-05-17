@@ -104,7 +104,9 @@ class MQTTClient:
         client.subscribe("+/readings", qos=1)
         # Subscribe to edge heartbeat/status messages
         client.subscribe("+/status", qos=1)
-        log.info("api_mqtt.connected", subscribed="+/readings, +/status")
+        # Subscribe to edge test-result responses
+        client.subscribe("+/status/test-result", qos=1)
+        log.info("api_mqtt.connected", subscribed="+/readings, +/status, +/status/test-result")
 
         if self._loop:
             self._loop.call_soon_threadsafe(self._connected.set)
@@ -217,8 +219,27 @@ class MQTTClient:
         log.debug("api_mqtt.edge_status_updated", edge_id=edge_id, status=snap.status)
 
     async def _handle_test_result(self, payload: bytes) -> None:
-        """Populated in Task 9 (Phase 2)."""
-        pass
+        """Store the edge test result so the polling endpoint can return it."""
+        try:
+            data = json.loads(payload.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            log.warning("api_mqtt.test_result_parse_error")
+            return
+
+        test_id = data.get("test_id")
+        if not test_id:
+            log.warning("api_mqtt.test_result_missing_test_id")
+            return
+
+        from .services.test_store import get_test_store
+        get_test_store().complete(test_id, {
+            "icmp_ok":    data.get("icmp_ok"),
+            "tcp_ok":     data.get("tcp_ok"),
+            "latency_ms": data.get("latency_ms"),
+            "error":      data.get("error"),
+        })
+        log.info("api_mqtt.test_result_received", test_id=test_id,
+                 icmp_ok=data.get("icmp_ok"), tcp_ok=data.get("tcp_ok"))
 
     # ── WebSocket queue registration ──────────────────────────────────────────
 
@@ -264,6 +285,41 @@ class MQTTClient:
         else:
             log.error("api_mqtt.config_publish_failed", edge_id=edge_id, rc=info.rc)
             return False
+
+    def publish_test_command(
+        self,
+        edge_id: str,
+        test_id: str,
+        host: str,
+        port: int,
+        timeout_ms: int,
+    ) -> bool:
+        """
+        Send a one-shot (non-retained) test command to the edge.
+        Returns True if the publish was accepted by paho.
+        """
+        if self._client is None or not self._connected.is_set():
+            log.error("api_mqtt.test_command_no_connection", edge_id=edge_id)
+            return False
+
+        payload = json.dumps({
+            "test_id":    test_id,
+            "host":       host,
+            "port":       port,
+            "timeout_ms": timeout_ms,
+        })
+        info = self._client.publish(
+            topic   = f"{edge_id}/cmd/test-connection",
+            payload = payload,
+            qos     = 1,
+            retain  = False,
+        )
+        if info.rc == paho.MQTT_ERR_SUCCESS:
+            log.info("api_mqtt.test_command_published",
+                     edge_id=edge_id, test_id=test_id, host=host, port=port)
+            return True
+        log.error("api_mqtt.test_command_publish_failed", edge_id=edge_id, rc=info.rc)
+        return False
 
     @property
     def is_connected(self) -> bool:
