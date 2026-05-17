@@ -528,6 +528,12 @@ export const DeviceSetup: React.FC = () => {
           const result = await plcConnectionsApi.pollTestResult(conn.id, test_id)
           setTestResults((prev) => ({ ...prev, [conn.id]: result }))
           if (result.status !== 'pending' || Date.now() - startedAt > 32_000) {
+            if (result.status === 'pending') {
+              setTestResults((prev) => ({
+                ...prev,
+                [conn.id]: { test_id, status: 'timeout' },
+              }))
+            }
             clearInterval(interval)
             delete pollRefs.current[conn.id]
           }
@@ -800,7 +806,9 @@ export const DeviceSetup: React.FC = () => {
                               background: 'var(--surface2)',
                               border: '1px solid var(--border)',
                               borderRadius: 'var(--radius-sm)',
-                              cursor: isEdgeOnline(edgeStatus) ? 'pointer' : 'not-allowed',
+                              cursor: (!isEdgeOnline(edgeStatus) || testResults[conn.id]?.status === 'pending')
+                                ? 'not-allowed'
+                                : 'pointer',
                               opacity: isEdgeOnline(edgeStatus) ? 1 : 0.4,
                               fontFamily: 'var(--font-body)',
                               color: 'var(--text-muted)',
