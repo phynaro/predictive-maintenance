@@ -16,14 +16,17 @@ from sqlalchemy.orm import selectinload
 
 from ..constants import CUSTOM_DEVICE_TYPE_ID
 from ..database import get_db
-from ..models import Device, DeviceParameter, DeviceTypeParameter, ParameterTemplate, PlcConnection
+from ..models import Device, DeviceAppliedTemplate, DeviceParameter, DeviceTypeDefaultTemplate, DeviceTypeParameter, MetadataTemplate, ParameterTemplate, PlcConnection
 from ..mqtt_client import MQTTClient, get_mqtt_client
 from ..schemas import (
+    AppliedTemplateWithValues,
+    ApplyTemplateBody,
     ConfigPushResponse,
     DeviceCreate,
     DeviceDetailResponse,
     DeviceResponse,
     DeviceUpdate,
+    _build_applied_template_with_values,
 )
 from ..services.config_publisher import increment_device_config_version, push_site_config
 
@@ -42,6 +45,9 @@ def _device_load_options():
     return (
         selectinload(Device.plc_connection),
         selectinload(Device.parameters).selectinload(DeviceParameter.template),
+        selectinload(Device.applied_template_rows).selectinload(
+            DeviceAppliedTemplate.template
+        ).selectinload(MetadataTemplate.fields),
     )
 
 
@@ -114,6 +120,35 @@ async def _seed_parameters(device: Device, db: AsyncSession) -> None:
         db.add(param)
 
 
+async def _apply_default_templates(device: Device, db: AsyncSession) -> None:
+    """Auto-apply global templates + device-type defaults to a newly created device."""
+    global_result = await db.execute(
+        select(MetadataTemplate).where(
+            MetadataTemplate.is_global == True,  # noqa: E712
+            MetadataTemplate.deleted_at == None,  # noqa: E711
+        )
+    )
+    global_templates = global_result.scalars().all()
+
+    type_result = await db.execute(
+        select(DeviceTypeDefaultTemplate).where(
+            DeviceTypeDefaultTemplate.device_type_id == device.device_type_id
+        )
+    )
+    type_dtts = type_result.scalars().all()
+
+    seen: set[uuid.UUID] = set()
+    for tmpl in global_templates:
+        if tmpl.id not in seen:
+            seen.add(tmpl.id)
+            db.add(DeviceAppliedTemplate(device_id=device.id, template_id=tmpl.id))
+
+    for dtt in type_dtts:
+        if dtt.template_id not in seen:
+            seen.add(dtt.template_id)
+            db.add(DeviceAppliedTemplate(device_id=device.id, template_id=dtt.template_id))
+
+
 @router.post("", response_model=DeviceDetailResponse, status_code=status.HTTP_201_CREATED)
 async def create_device(
     body: DeviceCreate,
@@ -133,12 +168,14 @@ async def create_device(
         location_in_plant=body.location,
         poll_interval_seconds=body.poll_interval_seconds,
         metadata_=_build_metadata(body.metadata, body.rated_current),
+        custom_metadata_=dict(body.custom_metadata or {}),
         config_version=1,
     )
     db.add(device)
     await db.flush()
 
     await _seed_parameters(device, db)
+    await _apply_default_templates(device, db)
     await db.flush()
 
     try:
@@ -154,7 +191,7 @@ async def list_devices(
     site_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    q = select(Device).options(*_device_load_options()).order_by(Device.created_at)
+    q = select(Device).options(*_device_load_options()).where(Device.is_active == True).order_by(Device.created_at)
     if site_id:
         q = q.where(Device.site_id == site_id)
     result = await db.execute(q)
@@ -201,6 +238,12 @@ async def update_device(
         meta = dict(device.metadata_ or {})
         meta.update(updates.pop("metadata"))
         device.metadata_ = meta
+        changed = True
+
+    if "custom_metadata" in updates:
+        cm = dict(device.custom_metadata_ or {})
+        cm.update(updates.pop("custom_metadata") or {})
+        device.custom_metadata_ = cm
         changed = True
 
     for field, value in updates.items():
@@ -254,3 +297,74 @@ async def manual_push_config(
         raise HTTPException(status_code=404, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+
+
+# ── Applied Templates ─────────────────────────────────────────────────────────
+
+@router.get("/{device_id}/applied-templates", response_model=list[AppliedTemplateWithValues])
+async def list_applied_templates(
+    device_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+):
+    device = await _get_device_or_404(device_id, db)
+    meta = dict(device.metadata_ or {})
+    return [
+        _build_applied_template_with_values(row.template, meta)
+        for row in device.applied_template_rows
+        if row.template is not None
+    ]
+
+
+@router.post(
+    "/{device_id}/applied-templates",
+    response_model=AppliedTemplateWithValues,
+    status_code=status.HTTP_201_CREATED,
+)
+async def apply_template_to_device(
+    device_id: uuid.UUID,
+    body: ApplyTemplateBody,
+    db: AsyncSession = Depends(get_db),
+):
+    device = await _get_device_or_404(device_id, db)
+
+    tmpl_result = await db.execute(
+        select(MetadataTemplate)
+        .where(MetadataTemplate.id == body.template_id)
+        .options(selectinload(MetadataTemplate.fields))
+    )
+    template = tmpl_result.scalar_one_or_none()
+    if template is None:
+        raise HTTPException(status_code=404, detail="Metadata template not found")
+    if template.deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot apply a deleted template",
+        )
+
+    already = any(row.template_id == body.template_id for row in device.applied_template_rows)
+    if already:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Template is already applied to this device",
+        )
+
+    db.add(DeviceAppliedTemplate(device_id=device_id, template_id=body.template_id))
+    await db.flush()
+
+    meta = dict(device.metadata_ or {})
+    return _build_applied_template_with_values(template, meta)
+
+
+@router.delete("/{device_id}/applied-templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_template_from_device(
+    device_id: uuid.UUID,
+    template_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    device = await _get_device_or_404(device_id, db)
+    row = next(
+        (r for r in device.applied_template_rows if r.template_id == template_id), None
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Template is not applied to this device")
+    await db.delete(row)
+    await db.flush()
