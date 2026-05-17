@@ -163,6 +163,7 @@ class Device(Base):
     location_in_plant:     Mapped[str | None] = mapped_column(String(200))
     poll_interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     metadata_:             Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    custom_metadata_:      Mapped[dict] = mapped_column("custom_metadata", JSONB, nullable=False, default=dict)
     config_version:        Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     is_active:             Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at:            Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -176,6 +177,11 @@ class Device(Base):
     )
     health: Mapped["DeviceHealthSnapshot | None"] = relationship(
         "DeviceHealthSnapshot", back_populates="device", uselist=False
+    )
+    applied_template_rows: Mapped[list["DeviceAppliedTemplate"]] = relationship(
+        "DeviceAppliedTemplate",
+        cascade="all, delete-orphan",
+        lazy="select",
     )
 
 
@@ -242,6 +248,76 @@ class DeviceHealthSnapshot(Base):
     updated_at:      Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     device: Mapped["Device"] = relationship("Device", back_populates="health")
+
+
+# ── Metadata Templates ────────────────────────────────────────────────────────
+
+class MetadataTemplate(Base):
+    __tablename__ = "metadata_templates"
+
+    id:          Mapped[uuid.UUID]       = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name:        Mapped[str]             = mapped_column(String(200), unique=True, nullable=False)
+    description: Mapped[str | None]      = mapped_column(Text)
+    is_global:   Mapped[bool]            = mapped_column(Boolean, nullable=False, default=False)
+    is_system:   Mapped[bool]            = mapped_column(Boolean, nullable=False, default=False)
+    created_at:  Mapped[datetime]        = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at:  Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+    fields: Mapped[list["MetadataTemplateField"]] = relationship(
+        "MetadataTemplateField",
+        back_populates="template",
+        cascade="all, delete-orphan",
+        order_by="MetadataTemplateField.display_order",
+    )
+
+
+class MetadataTemplateField(Base):
+    __tablename__ = "metadata_template_fields"
+
+    id:                Mapped[uuid.UUID]  = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    template_id:       Mapped[uuid.UUID]  = mapped_column(
+        UUID(as_uuid=True), ForeignKey("metadata_templates.id", ondelete="CASCADE"), nullable=False
+    )
+    key:               Mapped[str]        = mapped_column(String(100), nullable=False)
+    label:             Mapped[str]        = mapped_column(String(200), nullable=False)
+    data_type:         Mapped[str]        = mapped_column(String(20), nullable=False)
+    unit:              Mapped[str | None] = mapped_column(String(30))
+    is_mandatory_hint: Mapped[bool]       = mapped_column(Boolean, nullable=False, default=False)
+    display_order:     Mapped[int]        = mapped_column(Integer, nullable=False, default=0)
+    group_label:       Mapped[str | None] = mapped_column(String(100))
+    created_at:        Mapped[datetime]   = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    template: Mapped["MetadataTemplate"] = relationship("MetadataTemplate", back_populates="fields")
+
+
+class DeviceTypeDefaultTemplate(Base):
+    __tablename__ = "device_type_default_templates"
+
+    device_type_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("device_types.id", ondelete="CASCADE"), primary_key=True
+    )
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("metadata_templates.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    template: Mapped["MetadataTemplate"] = relationship("MetadataTemplate")
+
+
+class DeviceAppliedTemplate(Base):
+    __tablename__ = "device_applied_templates"
+
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True
+    )
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("metadata_templates.id", ondelete="CASCADE"), primary_key=True
+    )
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    template: Mapped["MetadataTemplate"] = relationship(
+        "MetadataTemplate",
+        lazy="joined",
+    )
 
 
 # ── Alert rules ───────────────────────────────────────────────────────────────
