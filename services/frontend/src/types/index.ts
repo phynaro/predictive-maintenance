@@ -121,6 +121,8 @@ export interface Device {
 /** Returned by GET /devices/{id} */
 export interface DeviceDetail extends Device {
   parameters: DeviceParameter[]
+  applied_templates: AppliedTemplate[]
+  custom_metadata: Record<string, unknown>
 }
 
 /**
@@ -270,4 +272,82 @@ export interface ConfigPushResponse {
   edge_id: string
   device_count: number
   parameter_count: number
+}
+
+// ── Metadata Templates ─────────────────────────────────────────────────────────
+
+export type MetadataFieldType = 'string' | 'number' | 'date' | 'boolean' | 'text'
+
+/** A field definition inside a metadata template (from GET /metadata-templates). */
+export interface MetadataTemplateField {
+  id: string
+  key: string
+  label: string
+  data_type: MetadataFieldType
+  unit: string | null
+  is_mandatory_hint: boolean
+  display_order: number
+  group_label: string | null
+}
+
+/** A metadata template with its field definitions (from GET /metadata-templates). */
+export interface MetadataTemplate {
+  id: string
+  name: string
+  is_global: boolean
+  is_system: boolean
+  description: string | null
+  deleted_at: string | null
+  fields: MetadataTemplateField[]
+}
+
+/** A field definition merged with its current value (from GET /devices/{id} applied_templates). */
+export interface AppliedTemplateField {
+  key: string
+  label: string
+  data_type: MetadataFieldType
+  unit: string | null
+  is_mandatory_hint: boolean
+  display_order: number
+  group_label: string | null
+  value: string | number | boolean | null
+}
+
+/** An applied template with field values (embedded in DeviceDetailResponse). */
+export interface AppliedTemplate {
+  id: string
+  name: string
+  is_global: boolean
+  is_system: boolean
+  fields: AppliedTemplateField[]
+}
+
+// ── Metadata Template API Payloads ─────────────────────────────────────────────
+
+export interface MetadataTemplateCreatePayload {
+  name: string
+  description?: string
+}
+
+export interface MetadataTemplateUpdatePayload {
+  name?: string
+  description?: string | null
+}
+
+export interface MetadataTemplateFieldCreatePayload {
+  key: string
+  label: string
+  data_type: MetadataFieldType
+  unit?: string
+  is_mandatory_hint?: boolean
+  display_order?: number
+  group_label?: string
+}
+
+export interface MetadataTemplateFieldUpdatePayload {
+  label?: string
+  unit?: string | null
+  is_mandatory_hint?: boolean
+  display_order?: number
+  group_label?: string | null
 }

@@ -17,6 +17,8 @@ export interface DeviceUpdatePayload {
   rated_current?: number | null
   poll_interval_seconds?: number
   plc_connection_id?: string | null
+  metadata?: Record<string, unknown>
+  custom_metadata?: Record<string, unknown>
 }
 
 export const devicesApi = {
@@ -55,4 +57,14 @@ export const devicesApi = {
 
   deleteParameter: (deviceId: string, parameterId: string) =>
     client.delete(`/devices/${deviceId}/parameters/${parameterId}`).then((r) => r.data),
+
+  applyTemplate: (deviceId: string, templateId: string) =>
+    client
+      .post(`/devices/${deviceId}/applied-templates`, { template_id: templateId })
+      .then((r) => r.data),
+
+  removeAppliedTemplate: (deviceId: string, templateId: string) =>
+    client
+      .delete<void>(`/devices/${deviceId}/applied-templates/${templateId}`)
+      .then((r) => r.data),
 }
