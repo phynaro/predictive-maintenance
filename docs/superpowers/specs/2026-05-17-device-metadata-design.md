@@ -70,7 +70,11 @@ CREATE TABLE metadata_templates (
     -- TRUE = auto-applied to every device regardless of type
     is_system   BOOLEAN      NOT NULL DEFAULT FALSE,
     -- TRUE = cannot be deleted or renamed by users; seeded at deploy time
-    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    deleted_at  TIMESTAMPTZ  DEFAULT NULL
+    -- soft delete: NULL = active; set to NOW() on deletion.
+    -- Soft-deleted templates cannot be applied to new devices but their id
+    -- remains valid for existing device_applied_templates rows (recoverable).
 );
 
 CREATE TABLE metadata_template_fields (
@@ -179,9 +183,12 @@ Engineer creates device (picks device type)
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/metadata-templates` | List all templates with their fields |
+| `GET` | `/metadata-templates` | List all active templates with their fields |
 | `POST` | `/metadata-templates` | Create a new template |
 | `GET` | `/metadata-templates/{id}` | Get template with all fields |
+| `PATCH` | `/metadata-templates/{id}` | Edit template name / description |
+| `DELETE` | `/metadata-templates/{id}` | Soft-delete template (see Template Deletion Flow below) |
+| `POST` | `/metadata-templates/{id}/restore` | Restore a soft-deleted template |
 | `POST` | `/metadata-templates/{id}/fields` | Add a field to a template |
 | `PATCH` | `/metadata-templates/{id}/fields/{fid}` | Edit a field (label, type, order, hint) |
 | `DELETE` | `/metadata-templates/{id}/fields/{fid}` | Remove a field from a template |
@@ -243,6 +250,37 @@ The response adds `applied_templates` (merged definition + value per field) and 
 
 Both keys are optional and merged (not replaced) into their respective JSONB columns.
 
+### Template Deletion Flow
+
+`DELETE /metadata-templates/{id}` is always a **soft delete** — `deleted_at` is stamped, never a hard `DROP`. The API response includes a `wipe_prompt` flag that the UI uses to present the cleanup choice to the user.
+
+```
+User clicks "Delete Template"
+    │
+    ├── UI asks: "Remove stored values from all devices that have this template applied?"
+    │
+    ├── User chooses YES
+    │       → POST /metadata-templates/{id}/delete  { "wipe_values": true }
+    │       → API: sets deleted_at = NOW() on template
+    │       → API: queues async background job:
+    │               for each device in device_applied_templates for this template:
+    │                   remove template's field keys from devices.metadata JSONB
+    │                   (does NOT touch custom_metadata)
+    │
+    └── User chooses NO
+            → POST /metadata-templates/{id}/delete  { "wipe_values": false }
+            → API: sets deleted_at = NOW() on template
+            → Stored values remain in devices.metadata (orphaned but readable)
+            → Template no longer appears in GET /metadata-templates (active list)
+            → Template cannot be applied to new devices
+            → Existing device_applied_templates rows and device data intact
+
+In both cases:
+  - The template id remains valid in the database (foreign keys hold)
+  - The template is recoverable via POST /metadata-templates/{id}/restore
+  - system templates (is_system=TRUE) cannot be soft-deleted
+```
+
 ---
 
 ## Backward Compatibility
@@ -257,19 +295,28 @@ Both keys are optional and merged (not replaced) into their respective JSONB col
 
 A settings screen (`/admin/metadata-templates`) allows admins to:
 
-- View all templates and their fields.
+- View all active templates and their fields.
 - Create new templates with a name and description.
-- Add, reorder, edit, or remove fields within a template.
+- Add, reorder, edit, or remove fields within any non-system template.
+- Edit fields on system templates (reorder, change label/hint/unit) — but `key` and `data_type` are locked to avoid breaking stored values.
 - Assign templates to device types (populates `device_type_default_templates`).
+- Soft-delete a template with the prompted wipe choice.
+- Restore soft-deleted templates from a "Deleted templates" list.
 
-System templates (`is_system=TRUE`) are visible but protected — fields can be reordered but the template itself cannot be deleted and its `key` values cannot be changed (to avoid breaking existing stored values).
+The global fields (`__global__` template) are editable through this same UI — admins can add, reorder, or update labels on global fields at any time. The `key` values of seeded system fields remain locked.
 
 ---
+
+## Resolved Decisions
+
+| # | Decision |
+|---|----------|
+| OQ-M-01 | Template deletion is always soft (`deleted_at` stamp). On delete, user is prompted to optionally wipe stored values from all bound devices (async job). Either way the template id is preserved and the operation is recoverable via restore. |
+| OQ-M-02 | `is_system` template editability by super-admins — deferred to v2. |
+| OQ-M-03 | `number` type is sufficient for v1. Currency formatting is a v2 concern. |
 
 ## Open Questions
 
 | # | Question | Impact |
 |---|----------|--------|
-| OQ-M-01 | Should removing a template from a device also wipe the stored values for its fields from `devices.metadata`? Or keep the values orphaned? | UX + data integrity |
-| OQ-M-02 | Should `is_system` templates be editable by super-admins in a future release? | Scope for v2 |
-| OQ-M-03 | Is a `number` type sufficient for currency fields (e.g., purchase cost), or do we need a `currency` type with locale formatting? | v2 consideration |
+| OQ-M-04 | Should the value-wipe background job be visible in a job status UI, or fire-and-forget with a success toast? | UX |
