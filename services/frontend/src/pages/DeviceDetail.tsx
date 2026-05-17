@@ -15,6 +15,7 @@ import { plcConnectionsApi } from '../api/plcConnections'
 import { useSiteWebSocket } from '../hooks/useWebSocket'
 import { useAppStore } from '../store/app'
 import { DeviceParametersTab } from '../components/DeviceParametersTab'
+import { MetadataTab } from '../components/MetadataTab'
 import { isTimeSeriesParam } from '../utils/deviceParameters'
 import type { DeviceDetail as DeviceDetailType, DeviceParameter, ParameterReadings, PlcConnection, PlcProtocol } from '../types'
 
@@ -52,7 +53,7 @@ function mergeParameterReadings(
   }
 }
 
-type Tab = 'live' | 'parameters' | 'history'
+type Tab = 'live' | 'parameters' | 'history' | 'metadata'
 
 const LIVE_TIME_WINDOW_OPTIONS: { minutes: number; label: string }[] = [
   { minutes: 1, label: 'Last 1 min' },
@@ -659,6 +660,7 @@ export const DeviceDetail: React.FC = () => {
           <button style={tabStyle('live')} onClick={() => setTab('live')}>Live Data</button>
           <button style={tabStyle('parameters')} onClick={() => setTab('parameters')}>Parameters</button>
           <button style={tabStyle('history')} onClick={() => setTab('history')}>History</button>
+          <button style={tabStyle('metadata')} onClick={() => setTab('metadata')}>Metadata</button>
         </div>
 
         {/* Tab content */}
@@ -892,6 +894,14 @@ export const DeviceDetail: React.FC = () => {
                 )}
               </div>
             </div>
+          )}
+
+          {/* ── METADATA TAB ── */}
+          {tab === 'metadata' && (
+            <MetadataTab
+              device={device}
+              onSaved={() => queryClient.invalidateQueries({ queryKey: ['device', deviceId] })}
+            />
           )}
         </div>
       </div>
