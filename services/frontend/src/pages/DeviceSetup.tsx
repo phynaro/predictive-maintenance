@@ -5,6 +5,7 @@ import { Layout } from '../components/Layout'
 import { devicesApi } from '../api/devices'
 import { deviceTypesApi } from '../api/deviceTypes'
 import { plcConnectionsApi } from '../api/plcConnections'
+import { sitesApi } from '../api/sites'
 import {
   ParameterEditorModal,
   emptyParameterForm,
@@ -13,6 +14,7 @@ import {
 } from '../components/ParameterEditorModal'
 import type {
   DeviceType,
+  EdgeStatus,
   ParameterTemplate,
   DeviceDetail,
   DeviceParameter,
@@ -77,6 +79,25 @@ const btnSecondary: React.CSSProperties = {
   cursor: 'pointer',
   border: '1px solid var(--border)',
   fontFamily: 'var(--font-body)',
+}
+
+// ── Edge status badge helpers ─────────────────────────────────────────────────
+
+function edgeStatusColor(status: EdgeStatus | undefined): string {
+  if (!status || status.is_stale) return 'var(--warn, #d97706)'
+  if (status.status === 'online') return 'var(--primary)'
+  return 'var(--danger, #ef4444)'
+}
+
+function edgeStatusLabel(status: EdgeStatus | undefined): string {
+  if (!status) return 'Checking edge…'
+  if (status.is_stale) return 'Edge status unknown (stale)'
+  if (status.status === 'online') return 'Edge online'
+  return 'Edge offline'
+}
+
+function isEdgeOnline(status: EdgeStatus | undefined): boolean {
+  return !!status && status.status === 'online' && !status.is_stale
 }
 
 // ── Step indicator ────────────────────────────────────────────────────────────
@@ -357,6 +378,13 @@ export const DeviceSetup: React.FC = () => {
     enabled: !!siteId,
   })
 
+  const { data: edgeStatus } = useQuery<EdgeStatus>({
+    queryKey: ['edge-status', siteId],
+    queryFn: () => sitesApi.getEdgeStatus(siteId!),
+    enabled: !!siteId && step === 'plc',
+    refetchInterval: 30_000,
+  })
+
   const isCustomType = selectedType?.name === 'custom'
   const templateTypes = deviceTypes.filter((dt) => dt.name !== 'custom')
   const customType = deviceTypes.find((dt) => dt.name === 'custom')
@@ -600,6 +628,39 @@ export const DeviceSetup: React.FC = () => {
         {/* ── STEP 3: PLC Connection ──────────────────────────────────────── */}
         {step === 'plc' && (
           <div className="fade-up-1">
+            {/* Edge status badge */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                marginBottom: 16,
+                padding: '8px 14px',
+                background: 'var(--surface)',
+                border: `1px solid ${edgeStatusColor(edgeStatus)}`,
+                borderRadius: 'var(--radius-sm)',
+                fontSize: 12,
+              }}
+            >
+              <div
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: edgeStatusColor(edgeStatus),
+                  flexShrink: 0,
+                }}
+              />
+              <span style={{ color: edgeStatusColor(edgeStatus), fontWeight: 500 }}>
+                {edgeStatusLabel(edgeStatus)}
+              </span>
+              {edgeStatus?.applied_config_version && (
+                <span style={{ color: 'var(--text-light)', marginLeft: 'auto', fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                  config v{edgeStatus.applied_config_version}
+                </span>
+              )}
+            </div>
+
             <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 6 }}>PLC Connection</div>
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 20 }}>
               Select the PLC that this device communicates with.
