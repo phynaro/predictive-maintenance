@@ -27,6 +27,7 @@ def test_is_stale_fresh():
 
 def test_is_stale_old(monkeypatch):
     store = EdgeStatusStore()
+    # upsert must run BEFORE monkeypatch so snap.last_seen_at is a real timestamp
     snap = store.upsert("edge-001", {"status": "online"})
     monkeypatch.setattr(
         "src.services.edge_status_store.time.time",
