@@ -435,3 +435,19 @@ class EdgeStatusResponse(BaseModel):
     applied_config_version:  Optional[int]
     active_devices:          Optional[int]
     connected_plcs:          Optional[int]
+
+
+# ── Connection test ───────────────────────────────────────────────────────────
+
+class ConnectionTestAccepted(BaseModel):
+    test_id: str
+    status: str = "pending"
+
+
+class ConnectionTestResult(BaseModel):
+    test_id: str
+    status: str                   # "pending" | "ok" | "failed" | "timeout"
+    icmp_ok: Optional[bool] = None
+    tcp_ok: Optional[bool] = None
+    latency_ms: Optional[float] = None
+    error: Optional[str] = None
