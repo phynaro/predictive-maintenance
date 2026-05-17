@@ -1,0 +1,30 @@
+# Edge Gateway — runs on-premise on an industrial PC or Raspberry Pi 4
+# Deploy separately from the cloud stack.
+# Copy this file + the edge/ directory to the edge device.
+
+services:
+
+  edge_collector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pm_edge
+    env_file: .env
+    environment:
+      EDGE_ID: ${EDGE_ID}
+      MQTT_BROKER_HOST: ${MQTT_BROKER_HOST}
+      MQTT_BROKER_PORT: 8883
+      MQTT_USE_TLS: "true"
+      MQTT_USERNAME: ${MQTT_USERNAME}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+      MQTT_CA_CERT_PATH: /app/certs/ca.crt
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ./config:/app/config:ro          # tag mapping YAML (read-only)
+      - ./certs:/app/certs:ro            # TLS certs for MQTT
+      - edge_cache:/app/data             # SQLite offline buffer + config cache
+    restart: unless-stopped
+    network_mode: host                   # needs direct access to PLC on plant LAN
+
+volumes:
+  edge_cache:

@@ -1,0 +1,248 @@
+// ── PLC Connections ────────────────────────────────────────────────────────────
+
+export type PlcProtocol = 'modbus_tcp' | 'ethernet_ip' | 'opc_ua'
+
+export interface PlcConnection {
+  id: string
+  site_id: string
+  name: string
+  protocol: PlcProtocol
+  host: string
+  port: number
+  unit_id: number
+  timeout_ms: number
+  retry_count: number
+  is_active: boolean
+  created_at: string
+}
+
+export interface PlcConnectionCreatePayload {
+  site_id: string
+  name: string
+  protocol: PlcProtocol
+  host: string
+  port?: number
+  unit_id?: number
+  timeout_ms?: number
+  retry_count?: number
+}
+
+export interface PlcConnectionUpdatePayload {
+  name?: string
+  host?: string
+  port?: number
+  unit_id?: number
+  timeout_ms?: number
+  retry_count?: number
+  is_active?: boolean
+}
+
+// ── Sites ──────────────────────────────────────────────────────────────────────
+
+export interface Edge {
+  id: string
+  site_id: string
+  edge_id: string
+  is_active: boolean
+}
+
+export interface Site {
+  id: string
+  name: string
+  address: string | null
+  timezone: string
+  created_at: string
+  edges?: Edge[]
+}
+
+// ── Device Types ───────────────────────────────────────────────────────────────
+
+export interface DeviceType {
+  id: string
+  name: string
+  description: string | null
+}
+
+export interface ParameterTemplate {
+  id: string
+  logical_name: string
+  display_name: string
+  category: string | null
+  default_unit: string | null
+  tier: 'fixed' | 'recommended' | 'derived'
+  is_ml_feature: boolean
+  is_derived: boolean
+  description: string | null
+}
+
+// ── Devices ────────────────────────────────────────────────────────────────────
+
+export interface Device {
+  id: string
+  site_id: string
+  device_type_id: string
+  plc_connection_id: string | null
+  name: string
+  description: string | null
+  location: string | null
+  rated_current: number | null
+  config_version: number
+  poll_interval_seconds: number
+  is_active: boolean
+  plc_protocol: string | null   // convenience echo from joined connection
+  created_at: string
+}
+
+/** Returned by GET /devices/{id} */
+export interface DeviceDetail extends Device {
+  parameters: DeviceParameter[]
+}
+
+/**
+ * DeviceParameter covers both:
+ *   - DeviceParameterSummary (embedded in DeviceDetailResponse — no alert_min/max, no device_id)
+ *   - DeviceParameterResponse (returned by PATCH/POST/DELETE — full fields)
+ * Optional fields are present in the full response but absent in the summary.
+ */
+export interface DeviceParameter {
+  id: string
+  device_id?: string          // present in full response only
+  logical_name: string
+  display_name: string
+  category: string | null
+  plc_tag_path: string | null
+  unit: string | null
+  scaling_factor: number
+  offset_value: number
+  alert_min?: number | null   // present in full response only
+  alert_max?: number | null   // present in full response only
+  tier: 'fixed' | 'recommended' | 'custom' | 'derived'
+  is_ml_feature: boolean
+  is_derived: boolean
+  is_active: boolean
+  is_static: boolean
+  static_value: number | null
+  log_to_influx: boolean
+  updated_at?: string         // present in full response only
+}
+
+// ── Readings ───────────────────────────────────────────────────────────────────
+
+export interface ReadingPoint {
+  ts: string   // ISO datetime
+  value: number
+}
+
+export interface ParameterReadings {
+  device_id: string
+  parameter_id: string
+  logical_name: string
+  unit: string | null
+  points: ReadingPoint[]
+}
+
+// ── WebSocket ──────────────────────────────────────────────────────────────────
+
+export interface WsReading {
+  device_id: string
+  parameter_id: string
+  logical_name: string
+  site_id: string
+  value: number
+  unit: string | null
+  ts_ms: number
+}
+
+export interface WsMessage {
+  edge_id: string
+  ts: number
+  readings: WsReading[]
+  type?: 'ping'
+}
+
+// ── Health Score (Phase 2 scaffold) ───────────────────────────────────────────
+
+export interface HealthSnapshot {
+  device_id: string
+  score: number          // 0–100
+  anomaly_score: number
+  trend_slope: number
+  label: 'Good' | 'Watch' | 'Act Now'
+  snapped_at: string
+}
+
+// ── Alerts ────────────────────────────────────────────────────────────────────
+
+export interface AlertRule {
+  id: string
+  device_id: string
+  parameter_id: string | null
+  name: string
+  rule_type: string
+  threshold_value: number | null
+  is_active: boolean
+  cooldown_minutes: number
+  created_at: string
+}
+
+// ── API Request Payloads ───────────────────────────────────────────────────────
+
+export interface SiteCreatePayload {
+  name: string
+  edge_id: string        // MQTT client ID — required
+  timezone?: string
+  address?: string
+}
+
+export interface DeviceCreatePayload {
+  site_id: string
+  device_type_id?: string | null
+  plc_connection_id?: string | null
+  name: string
+  description?: string
+  location?: string
+  rated_current?: number
+  poll_interval_seconds?: number
+  metadata?: Record<string, unknown>
+}
+
+export interface ParameterPatchPayload {
+  display_name?: string
+  plc_tag_path?: string | null
+  unit?: string | null
+  scaling_factor?: number
+  offset_value?: number
+  alert_min?: number | null
+  alert_max?: number | null
+  is_active?: boolean
+  is_ml_feature?: boolean
+  is_static?: boolean
+  static_value?: number | null
+  log_to_influx?: boolean
+}
+
+/** @deprecated Use ParameterPatchPayload */
+export type TagPatchPayload = ParameterPatchPayload
+
+export interface CustomParameterPayload {
+  logical_name: string
+  display_name: string
+  category?: string
+  plc_tag_path?: string
+  unit?: string
+  scaling_factor?: number
+  offset_value?: number
+  alert_min?: number
+  alert_max?: number
+  is_ml_feature?: boolean
+  is_static?: boolean
+  static_value?: number | null
+  log_to_influx?: boolean
+}
+
+export interface ConfigPushResponse {
+  site_id: string
+  edge_id: string
+  device_count: number
+  parameter_count: number
+}

@@ -1,0 +1,93 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Edge Collector — Configuration Example
+# Copy to config.yaml and fill in values specific to this customer site.
+#
+# NOTE: In production, the cloud pushes device configuration automatically
+# via MQTT retained messages. This file only provides the bootstrap config
+# for the PLC connection and MQTT credentials.
+# Device parameters (tag paths, scaling, etc.) are managed from the dashboard.
+# ─────────────────────────────────────────────────────────────────────────────
+
+edge:
+  id: edge-site-001            # Must match sites.edge_id in PostgreSQL
+  site_name: "Factory A"       # Human-readable label for logs
+
+mqtt:
+  broker_host: your-cloud-vm.example.com
+  broker_port: 8883
+  use_tls: true
+  ca_cert_path: /app/certs/ca.crt
+  username: edge-site-001
+  # password: set via MQTT_PASSWORD env var (never hardcode here)
+  keepalive_seconds: 60
+  reconnect_delay_seconds: 5
+
+plc:
+  # Primary: Allen-Bradley PLC via Ethernet/IP (pycomm3)
+  primary:
+    protocol: ethernet_ip
+    host: 192.168.1.100        # PLC IP on plant LAN
+    timeout_ms: 3000
+    slot: 0                    # ControlLogix backplane slot (0 for CompactLogix)
+
+  # Fallback: OPC-UA (disabled by default)
+  opc_ua:
+    enabled: false
+    endpoint: opc.tcp://192.168.1.101:4840
+    namespace: 2
+
+  # Fallback: Modbus TCP (disabled by default)
+  modbus:
+    enabled: false
+    host: 192.168.1.102
+    port: 502
+
+buffer:
+  # SQLite offline buffer — retains data when MQTT connection is lost
+  db_path: /app/data/edge_buffer.db
+  max_rows: 86400              # ~24h at 1-second polling for 1 device
+  flush_batch_size: 100        # messages sent per MQTT publish batch on reconnect
+
+logging:
+  level: INFO                  # DEBUG | INFO | WARNING | ERROR
+  file: /app/data/edge.log
+  max_bytes: 10485760          # 10 MB
+  backup_count: 3
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NOTE: The devices and parameters section below is managed automatically
+# by the cloud via MQTT config sync. What follows is an example of the
+# structure the edge receives and caches locally in SQLite.
+# You do NOT need to edit this manually.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Example of the config payload the edge receives from the cloud:
+#
+# devices:
+#   - id: "d1e2f3a4-0000-0000-0000-000000000001"
+#     name: "Motor 01 — Line A"
+#     poll_interval_seconds: 10
+#     is_active: true
+#     parameters:
+#       - id: "p0000000-0000-0000-0000-000000000001"
+#         logical_name: motor_current
+#         display_name: Motor Current
+#         plc_tag_path: "Motor_01:Drive.Motor_Current"
+#         unit: A
+#         scaling_factor: 1.0
+#         offset_value: 0.0
+#         alert_min: 0.0
+#         alert_max: 45.0
+#         tier: fixed
+#         is_ml_feature: true
+#       - id: "p0000000-0000-0000-0000-000000000002"
+#         logical_name: custom_line_pressure
+#         display_name: Line Pressure
+#         plc_tag_path: "Process:Sensors.Pressure_PSI"
+#         unit: PSI
+#         scaling_factor: 0.1
+#         offset_value: 0.0
+#         alert_min: 20.0
+#         alert_max: 80.0
+#         tier: custom
+#         is_ml_feature: false

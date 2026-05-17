@@ -1,0 +1,227 @@
+/* PULSE-themed react-day-picker overrides */
+
+.pulse-datetime {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pulse-datetime__label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-light);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+}
+
+.pulse-datetime__trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  min-width: 200px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  text-align: left;
+}
+
+.pulse-datetime__trigger:hover {
+  border-color: var(--primary-mid);
+}
+
+.pulse-datetime__trigger--open {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-dim);
+}
+
+.pulse-datetime__trigger-date {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.pulse-datetime__trigger-time {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  padding: 2px 6px;
+  background: var(--primary-dim);
+  border-radius: 4px;
+}
+
+.pulse-datetime__chevron {
+  margin-left: auto;
+  color: var(--text-light);
+  font-size: 10px;
+  transition: transform 0.2s;
+}
+
+.pulse-datetime__trigger--open .pulse-datetime__chevron {
+  transform: rotate(180deg);
+  color: var(--primary);
+}
+
+.pulse-datetime__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 200;
+  width: 280px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  padding: 12px;
+  animation: fadeUp 0.2s ease both;
+}
+
+.pulse-datetime__popover--portal {
+  position: fixed;
+}
+
+.pulse-datetime__time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.pulse-datetime__time-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-light);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  flex-shrink: 0;
+}
+
+.pulse-datetime__time-inputs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.pulse-datetime__time-input {
+  width: 40px;
+  padding: 6px 4px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.pulse-datetime__time-input::-webkit-outer-spin-button,
+.pulse-datetime__time-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.pulse-datetime__time-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-dim);
+}
+
+.pulse-datetime__time-sep {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* DayPicker root */
+.pulse-rdp {
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: var(--primary-dim);
+  --rdp-day-height: 36px;
+  --rdp-day-width: 36px;
+  --rdp-day_button-height: 34px;
+  --rdp-day_button-width: 34px;
+  --rdp-selected-border: 1px solid var(--primary-mid);
+  --rdp-today-color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pulse-rdp .rdp-month_caption {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  padding-bottom: 8px;
+}
+
+.pulse-rdp .rdp-weekday {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.pulse-rdp .rdp-day_button {
+  border-radius: var(--radius-sm);
+  font-family: var(--font-body);
+  font-size: 12px;
+  transition: background 0.12s, color 0.12s;
+}
+
+.pulse-rdp .rdp-day_button:hover {
+  background: var(--surface2);
+}
+
+.pulse-rdp .rdp-selected .rdp-day_button {
+  background: var(--primary-dim);
+  color: var(--text);
+  font-weight: 600;
+  border: 1px solid var(--primary-mid);
+}
+
+.pulse-rdp .rdp-today:not(.rdp-selected) .rdp-day_button {
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--primary-mid);
+}
+
+.pulse-rdp .rdp-disabled .rdp-day_button {
+  color: var(--text-light);
+  opacity: 0.45;
+}
+
+.pulse-rdp .rdp-chevron {
+  fill: var(--text-muted);
+}
+
+.pulse-rdp .rdp-button_previous,
+.pulse-rdp .rdp-button_next {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.pulse-rdp .rdp-button_previous:hover,
+.pulse-rdp .rdp-button_next:hover {
+  background: var(--primary-dim);
+  border-color: var(--primary-mid);
+}
+
+.pulse-rdp .rdp-button_previous:hover .rdp-chevron,
+.pulse-rdp .rdp-button_next:hover .rdp-chevron {
+  fill: var(--primary);
+}

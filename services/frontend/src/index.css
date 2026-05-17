@@ -1,0 +1,99 @@
+/* PULSE Design System — Global Styles */
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=Space+Mono:wght@400;700&display=swap');
+
+:root {
+  /* Brand */
+  --primary:      #3ce8bd;
+  --primary-dim:  rgba(60,232,189,0.12);
+  --primary-mid:  rgba(60,232,189,0.35);
+
+  /* Backgrounds */
+  --bg:           #f4f5f7;
+  --surface:      #ffffff;
+  --surface2:     #f0f1f3;
+  --border:       #e2e4e9;
+
+  /* Text */
+  --text:         #1a1d23;
+  --text-muted:   #7a7f8e;
+  --text-light:   #b0b5c3;
+
+  /* Semantic states */
+  --warn:         #f59e0b;
+  --danger:       #ef4444;
+
+  /* Shape */
+  --radius:       14px;
+  --radius-sm:    8px;
+  --shadow:       0 1px 3px rgba(0,0,0,0.06), 0 4px 16px rgba(0,0,0,0.04);
+  --shadow-md:    0 4px 24px rgba(0,0,0,0.08);
+
+  /* Fonts */
+  --font-body:    'DM Sans', sans-serif;
+  --font-mono:    'Space Mono', monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+button {
+  font-family: var(--font-body);
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+input, select, textarea {
+  font-family: var(--font-body);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-light); }
+
+/* Animations */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulse-ring {
+  0%   { transform: scale(0.9); opacity: 1; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.fade-up-1 { animation: fadeUp 0.3s ease 0.05s both; }
+.fade-up-2 { animation: fadeUp 0.3s ease 0.10s both; }
+.fade-up-3 { animation: fadeUp 0.3s ease 0.15s both; }
+.fade-up-4 { animation: fadeUp 0.3s ease 0.20s both; }
+.fade-up-5 { animation: fadeUp 0.3s ease 0.25s both; }
+.fade-up-6 { animation: fadeUp 0.3s ease 0.30s both; }

@@ -1,0 +1,260 @@
+# Production stack (built frontend served via `serve`).
+#   docker compose -f docker-compose.prod.yml up --build
+services:
+
+  # ── MQTT Broker (EMQX) ──────────────────────────────────────────────────────
+  mqtt:
+    image: emqx/emqx:5.6
+    container_name: pm_mqtt
+    hostname: mqtt
+    ports:
+      - "8883:8883"    # MQTT over TLS — edge devices connect directly (raw TCP, not proxied by Cloudflare)
+      # 18083 (EMQX dashboard) is NOT exposed — access via https://your-domain/mqtt-admin/ through Cloudflare
+    volumes:
+      # Do not mount over /opt/emqx/etc/certs — that removes EMQX's default key.pem/cert.pem
+      # and breaks the built-in wss listener. Custom MQTT TLS lives under /opt/emqx/certs/tls.
+      - ./config/emqx:/opt/emqx/certs/tls:ro
+      - mqtt_data:/opt/emqx/data
+    environment:
+      EMQX_NODE__NAME: "emqx@mqtt"
+      # WSS is unused (edge uses MQTT over TLS on 8883); disable to avoid startup failures.
+      EMQX_LISTENERS__WSS__DEFAULT__ENABLE: "false"
+      # Internal Docker services (api, ingestion) use plain MQTT on 1883 without auth.
+      EMQX_LISTENERS__TCP__DEFAULT__ENABLE_AUTHN: "false"
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__CACERTFILE: "/opt/emqx/certs/tls/ca.crt"
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__CERTFILE: "/opt/emqx/certs/tls/server.crt"
+      EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS__KEYFILE: "/opt/emqx/certs/tls/server.key"
+    networks:
+      - pm_net
+    restart: unless-stopped
+    healthcheck:
+      # emqx ctl status / emqx ping fail in single-node Docker (Erlang dist); dashboard port is reliable.
+      test:
+        [
+          "CMD-SHELL",
+          'perl -MIO::Socket::INET -e "exit(IO::Socket::INET->new(PeerAddr=>q{127.0.0.1},PeerPort=>18083,Proto=>q{tcp},Timeout=>3)?0:1)"',
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: pm_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/postgres/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./database/postgres/002_seed_parameter_templates.sql:/docker-entrypoint-initdb.d/002_seed_parameter_templates.sql:ro
+      - ./database/postgres/003_seed_device_types.sql:/docker-entrypoint-initdb.d/003_seed_device_types.sql:ro
+    networks:
+      - pm_net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── InfluxDB ─────────────────────────────────────────────────────────────────
+  # https://docs.influxdata.com/influxdb/v2/install/use-docker-compose/
+  # Persist both data and CLI/server config volumes; avoid `influx ping` healthcheck
+  # during init (it creates a "default" CLI profile and breaks auto-setup).
+  influxdb:
+    image: influxdb:2.7-alpine
+    container_name: pm_influxdb
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUXDB_ADMIN_USER}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUXDB_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUXDB_ORG}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUXDB_BUCKET_RAW}
+      DOCKER_INFLUXDB_INIT_RETENTION: 2160h   # 90 days
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUXDB_ADMIN_TOKEN}
+      DOCKER_INFLUXDB_INIT_CLI_CONFIG_NAME: pm
+      INFLUXDB_BUCKET_1M: ${INFLUXDB_BUCKET_1M}
+      INFLUXDB_BUCKET_1H: ${INFLUXDB_BUCKET_1H}
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+      - influxdb_config:/etc/influxdb2
+      - ./database/influxdb/setup.sh:/docker-entrypoint-initdb.d/setup.sh:ro
+    networks:
+      - pm_net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8086/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  # ── Redis ────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: pm_redis
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - pm_net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Ingestion Service (MQTT → InfluxDB + Postgres) ──────────────────────────
+  ingestion:
+    build:
+      context: ./services/ingestion
+      dockerfile: Dockerfile
+    container_name: pm_ingestion
+    env_file: .env
+    environment:
+      MQTT_INTERNAL_HOST: mqtt
+      MQTT_INTERNAL_PORT: 1883
+      MQTT_USE_TLS: "false"
+      MQTT_USERNAME: ""
+      MQTT_PASSWORD: ""
+      MQTT_CLIENT_ID: ingestion-service
+      INFLUXDB_URL: http://influxdb:8086
+      POSTGRES_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+      mqtt:
+        condition: service_healthy
+    networks:
+      - pm_net
+    restart: unless-stopped
+
+  # ── FastAPI Backend ──────────────────────────────────────────────────────────
+  api:
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    container_name: pm_api
+    env_file: .env
+    environment:
+      POSTGRES_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      INFLUXDB_URL: http://influxdb:8086
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      MQTT_BROKER_HOST: mqtt
+      MQTT_BROKER_PORT: 1883
+      MQTT_USE_TLS: "false"
+      # Must override edge-only MQTT_USERNAME/MQTT_PASSWORD from .env
+      MQTT_USERNAME: ""
+      MQTT_PASSWORD: ""
+      MQTT_CLIENT_ID: api-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mqtt:
+        condition: service_healthy
+    networks:
+      - pm_net
+    restart: unless-stopped
+
+  # ── ML Service ───────────────────────────────────────────────────────────────
+  # ml:
+  #   build:
+  #     context: ./services/ml
+  #     dockerfile: Dockerfile
+  #   container_name: pm_ml
+  #   env_file: .env
+  #   environment:
+  #     POSTGRES_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  #     INFLUXDB_URL: http://influxdb:8086
+  #     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     influxdb:
+  #       condition: service_healthy
+  #     redis:
+  #       condition: service_healthy
+  #   networks:
+  #     - pm_net
+  #   restart: unless-stopped
+
+  # ── Notification Worker ──────────────────────────────────────────────────────
+  # notification:
+  #   build:
+  #     context: ./services/notification
+  #     dockerfile: Dockerfile
+  #   container_name: pm_notification
+  #   env_file: .env
+  #   environment:
+  #     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  #   depends_on:
+  #     redis:
+  #       condition: service_healthy
+  #   networks:
+  #     - pm_net
+  #   restart: unless-stopped
+
+  # ── Frontend (React + Vite build → served via `serve`) ───────────────────────
+  frontend:
+    build:
+      context: ./services/frontend
+      dockerfile: Dockerfile.Production
+    container_name: pm_frontend
+    networks:
+      - pm_net
+    restart: unless-stopped
+
+  # ── Cloudflare Tunnel ────────────────────────────────────────────────────────
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: pm_cloudflared
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - nginx
+    networks:
+      - pm_net
+    restart: unless-stopped
+
+  # ── Nginx Reverse Proxy ──────────────────────────────────────────────────────
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: pm_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - api
+      - frontend
+    networks:
+      - pm_net
+    restart: unless-stopped
+
+# ── Volumes ──────────────────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+  influxdb_data:
+  influxdb_config:
+  redis_data:
+  mqtt_data:
+
+# ── Networks ─────────────────────────────────────────────────────────────────
+networks:
+  pm_net:
+    driver: bridge

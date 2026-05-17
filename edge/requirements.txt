@@ -1,0 +1,10 @@
+pycomm3==1.2.11          # Ethernet/IP (Allen-Bradley ControlLogix/CompactLogix)
+asyncua==1.1.5           # OPC-UA
+pymodbus==3.6.9          # Modbus TCP
+paho-mqtt==2.1.0         # MQTT client
+pyyaml==6.0.2
+aiosqlite==0.20.0
+structlog==24.4.0
+tenacity==9.0.0
+pydantic==2.8.2
+pydantic-settings==2.4.0
