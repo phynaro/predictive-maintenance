@@ -24,7 +24,12 @@ async def run_connection_test(host: str, port: int, timeout_ms: int) -> dict:
     tcp_ok, tcp_latency, tcp_error = await _tcp_check(host, port, timeout_s)
 
     latency = tcp_latency if tcp_latency is not None else icmp_latency
-    error = None if (icmp_ok and tcp_ok) else (tcp_error or icmp_error)
+    if icmp_ok and tcp_ok:
+        error = None
+    elif icmp_ok and not tcp_ok:
+        error = f"ping success, {tcp_error}"
+    else:
+        error = icmp_error
 
     log.info(
         "connection_test.done",
