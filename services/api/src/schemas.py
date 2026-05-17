@@ -190,6 +190,7 @@ class DeviceCreate(BaseModel):
     rated_current:         Optional[float] = None
     poll_interval_seconds: int = Field(default=10, ge=1, le=3600)
     metadata:              dict[str, Any] = {}
+    custom_metadata:       dict[str, Any] = {}
 
 
 class DeviceUpdate(BaseModel):
@@ -204,6 +205,7 @@ class DeviceUpdate(BaseModel):
     poll_interval_seconds: Optional[int] = Field(default=None, ge=1, le=3600)
     is_active:             Optional[bool] = None
     metadata:              Optional[dict[str, Any]] = None
+    custom_metadata:       Optional[dict[str, Any]] = None
 
 
 class DeviceParameterSummary(OrmBase):
@@ -265,8 +267,10 @@ class DeviceResponse(OrmBase):
 
 
 class DeviceDetailResponse(DeviceResponse):
-    parameters:     list[DeviceParameterSummary] = []
-    plc_connection: Optional[PlcConnectionResponse] = None
+    parameters:        list[DeviceParameterSummary]   = []
+    plc_connection:    Optional[PlcConnectionResponse] = None
+    applied_templates: list[AppliedTemplateWithValues] = []
+    custom_metadata:   dict[str, Any]                  = {}
 
     @model_validator(mode="before")
     @classmethod
@@ -276,6 +280,15 @@ class DeviceDetailResponse(DeviceResponse):
             if isinstance(mapped, dict):
                 mapped["parameters"]     = list(getattr(data, "parameters", []) or [])
                 mapped["plc_connection"] = getattr(data, "plc_connection", None)
+
+                meta = dict(getattr(data, "metadata_", None) or {})
+                rows = getattr(data, "applied_template_rows", []) or []
+                mapped["applied_templates"] = [
+                    _build_applied_template_with_values(row.template, meta)
+                    for row in rows
+                    if row.template is not None
+                ]
+                mapped["custom_metadata"] = dict(getattr(data, "custom_metadata_", None) or {})
             return mapped
         return data
 
@@ -362,6 +375,124 @@ class DeviceParameterResponse(OrmBase):
                 "updated_at": data.updated_at,
             }
         return data
+
+
+# ── Metadata Templates ────────────────────────────────────────────────────────
+
+class MetadataTemplateFieldCreate(BaseModel):
+    key:               str           = Field(..., min_length=1, max_length=100)
+    label:             str           = Field(..., min_length=1)
+    data_type:         str
+    unit:              Optional[str] = None
+    is_mandatory_hint: bool          = False
+    display_order:     int           = 0
+    group_label:       Optional[str] = None
+
+    @field_validator("data_type")
+    @classmethod
+    def validate_data_type(cls, v: str) -> str:
+        allowed = {"string", "number", "date", "boolean", "text"}
+        if v not in allowed:
+            raise ValueError(f"data_type must be one of {sorted(allowed)}")
+        return v
+
+
+class MetadataTemplateFieldUpdate(BaseModel):
+    label:             Optional[str]  = None
+    unit:              Optional[str]  = None
+    is_mandatory_hint: Optional[bool] = None
+    display_order:     Optional[int]  = None
+    group_label:       Optional[str]  = None
+
+
+class MetadataTemplateFieldResponse(OrmBase):
+    id:                uuid.UUID
+    template_id:       uuid.UUID
+    key:               str
+    label:             str
+    data_type:         str
+    unit:              Optional[str]
+    is_mandatory_hint: bool
+    display_order:     int
+    group_label:       Optional[str]
+    created_at:        datetime
+
+
+class MetadataTemplateCreate(BaseModel):
+    name:        str           = Field(..., min_length=1)
+    description: Optional[str] = None
+    is_global:   bool          = False
+
+
+class MetadataTemplateUpdate(BaseModel):
+    name:        Optional[str] = None
+    description: Optional[str] = None
+
+
+class MetadataTemplateResponse(OrmBase):
+    id:          uuid.UUID
+    name:        str
+    description: Optional[str]
+    is_global:   bool
+    is_system:   bool
+    created_at:  datetime
+    deleted_at:  Optional[datetime] = None
+    fields:      list[MetadataTemplateFieldResponse] = []
+
+
+class DeleteTemplateBody(BaseModel):
+    wipe_values: bool = Field(
+        False,
+        description="If true, remove this template's field keys from devices.metadata for all bound devices.",
+    )
+
+
+class ApplyTemplateBody(BaseModel):
+    template_id: uuid.UUID
+
+
+class AppliedTemplateFieldWithValue(BaseModel):
+    key:               str
+    label:             str
+    data_type:         str
+    unit:              Optional[str]
+    is_mandatory_hint: bool
+    display_order:     int
+    group_label:       Optional[str]
+    value:             Optional[Any] = None
+
+
+class AppliedTemplateWithValues(BaseModel):
+    id:        uuid.UUID
+    name:      str
+    is_global: bool
+    is_system: bool
+    fields:    list[AppliedTemplateFieldWithValue]
+
+
+def _build_applied_template_with_values(
+    template: Any, metadata: dict[str, Any]
+) -> dict[str, Any]:
+    """Merge a MetadataTemplate ORM object with stored values from devices.metadata."""
+    return {
+        "id":        template.id,
+        "name":      template.name,
+        "is_global": template.is_global,
+        "is_system": template.is_system,
+        "fields": [
+            {
+                "key":               f.key,
+                "label":             f.label,
+                "data_type":         f.data_type,
+                "unit":              f.unit,
+                "is_mandatory_hint": f.is_mandatory_hint,
+                "display_order":     f.display_order,
+                "group_label":       f.group_label,
+                "value":             metadata.get(f.key),
+            }
+            for f in sorted(template.fields, key=lambda x: x.display_order)
+        ],
+    }
 
 
 # ── Readings (InfluxDB) ───────────────────────────────────────────────────────
