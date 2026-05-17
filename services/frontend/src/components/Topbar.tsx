@@ -43,8 +43,20 @@ function Breadcrumbs({ breadcrumb }: { breadcrumb: string | BreadcrumbItem[] }) 
   )
 }
 
+const DATA_STALE_MS = 90_000   // 3 missed edge heartbeat cycles
+
 export const Topbar: React.FC<TopbarProps> = ({ title, breadcrumb }) => {
   const { wsConnected, lastWsTs } = useAppStore()
+
+  // WebSocket may be open but edge could be dead — treat as stale if no data for 90 s
+  const dataFresh = wsConnected && !!lastWsTs && (Date.now() - lastWsTs) < DATA_STALE_MS
+  const [, forceUpdate] = React.useReducer((n) => n + 1, 0)
+  React.useEffect(() => {
+    if (!wsConnected || !lastWsTs) return
+    const until = lastWsTs + DATA_STALE_MS - Date.now()
+    const t = setTimeout(forceUpdate, until > 0 ? until : 0)
+    return () => clearTimeout(t)
+  }, [wsConnected, lastWsTs])
 
   return (
     <div
@@ -88,7 +100,7 @@ export const Topbar: React.FC<TopbarProps> = ({ title, breadcrumb }) => {
               height: 10,
             }}
           >
-            {wsConnected && (
+            {dataFresh && (
               <span
                 style={{
                   position: 'absolute',
@@ -102,20 +114,20 @@ export const Topbar: React.FC<TopbarProps> = ({ title, breadcrumb }) => {
             <span
               style={{
                 position: 'absolute',
-                inset: wsConnected ? 2 : 0,
+                inset: dataFresh ? 2 : 0,
                 borderRadius: '50%',
-                background: wsConnected ? 'var(--primary)' : 'var(--text-light)',
+                background: dataFresh ? 'var(--primary)' : 'var(--text-light)',
               }}
             />
           </div>
           <span
             style={{
               fontSize: 12,
-              color: wsConnected ? '#0fa87a' : 'var(--text-muted)',
+              color: dataFresh ? '#0fa87a' : 'var(--text-muted)',
               fontWeight: 500,
             }}
           >
-            {wsConnected ? 'LIVE' : 'Disconnected'}
+            {dataFresh ? 'LIVE' : wsConnected ? 'No data' : 'Disconnected'}
           </span>
         </div>
       </div>
