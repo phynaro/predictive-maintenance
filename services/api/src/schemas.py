@@ -423,3 +423,15 @@ class ConfigPushResponse(BaseModel):
     param_count:      int
     published:        bool = True
     message:          str = "Config published to edge"
+
+
+# ── Edge status ───────────────────────────────────────────────────────────────
+
+class EdgeStatusResponse(BaseModel):
+    edge_id:                 str
+    status:                  str           # "online" | "offline" | "unknown"
+    last_seen_at:            Optional[datetime]
+    is_stale:                bool
+    applied_config_version:  Optional[int]
+    active_devices:          Optional[int]
+    connected_plcs:          Optional[int]
