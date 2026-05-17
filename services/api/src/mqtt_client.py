@@ -102,7 +102,9 @@ class MQTTClient:
 
         # Subscribe to all edge readings for WebSocket fan-out
         client.subscribe("+/readings", qos=1)
-        log.info("api_mqtt.connected", subscribed="+/readings")
+        # Subscribe to edge heartbeat/status messages
+        client.subscribe("+/status", qos=1)
+        log.info("api_mqtt.connected", subscribed="+/readings, +/status")
 
         if self._loop:
             self._loop.call_soon_threadsafe(self._connected.set)
@@ -124,12 +126,22 @@ class MQTTClient:
         userdata: object,
         msg: paho.MQTTMessage,
     ) -> None:
-        """Fan out incoming readings to registered WebSocket queues."""
         if self._loop is None:
             return
-        asyncio.run_coroutine_threadsafe(
-            self._fanout(msg.payload), self._loop
-        )
+        topic: str = msg.topic
+        if topic.endswith("/status/test-result"):
+            asyncio.run_coroutine_threadsafe(
+                self._handle_test_result(msg.payload), self._loop
+            )
+        elif topic.endswith("/status"):
+            edge_id = topic.split("/")[0]
+            asyncio.run_coroutine_threadsafe(
+                self._handle_status(edge_id, msg.payload), self._loop
+            )
+        else:
+            asyncio.run_coroutine_threadsafe(
+                self._fanout(msg.payload), self._loop
+            )
 
     async def _fanout(self, raw: bytes) -> None:
         try:
@@ -163,6 +175,50 @@ class MQTTClient:
 
         except Exception as exc:
             log.warning("api_mqtt.fanout_error", error=str(exc))
+
+    async def _handle_status(self, edge_id: str, payload: bytes) -> None:
+        """Update in-memory EdgeStatusStore and upsert edge_status DB row."""
+        try:
+            data = json.loads(payload.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            log.warning("api_mqtt.status_parse_error", edge_id=edge_id)
+            return
+
+        from .services.edge_status_store import get_edge_status_store
+        snap = get_edge_status_store().upsert(edge_id, data)
+
+        # Persist for cold-start recovery
+        from datetime import datetime, timezone
+        from .database import AsyncSessionLocal
+        from .models import EdgeStatus
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        last_seen = datetime.fromtimestamp(snap.last_seen_at, tz=timezone.utc)
+        stmt = pg_insert(EdgeStatus).values(
+            edge_id=edge_id,
+            status=snap.status,
+            last_seen_at=last_seen,
+            applied_config_version=snap.applied_config_version,
+        ).on_conflict_do_update(
+            index_elements=["edge_id"],
+            set_={
+                "status": snap.status,
+                "last_seen_at": last_seen,
+                "applied_config_version": snap.applied_config_version,
+            },
+        )
+        try:
+            async with AsyncSessionLocal() as session:
+                await session.execute(stmt)
+                await session.commit()
+        except Exception as exc:
+            log.warning("api_mqtt.status_db_upsert_failed", edge_id=edge_id, error=str(exc))
+
+        log.debug("api_mqtt.edge_status_updated", edge_id=edge_id, status=snap.status)
+
+    async def _handle_test_result(self, payload: bytes) -> None:
+        """Populated in Task 9 (Phase 2)."""
+        pass
 
     # ── WebSocket queue registration ──────────────────────────────────────────
 
