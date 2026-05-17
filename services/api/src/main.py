@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .database import engine
 from .mqtt_client import init_mqtt_client, shutdown_mqtt_client
-from .routers import device_types, devices, parameters, plc_connections, readings, sites, ws
+from .routers import device_types, devices, metadata_templates, parameters, plc_connections, readings, sites, ws
 from .settings import get_settings
 
 
@@ -131,6 +131,7 @@ app.include_router(devices.router,          prefix=API)
 app.include_router(parameters.router,       prefix=API)
 app.include_router(readings.router,         prefix=API)
 app.include_router(device_types.router,     prefix=API)
+app.include_router(metadata_templates.router, prefix=API)
 app.include_router(ws.router)               # WebSocket has its own /ws prefix
 
 

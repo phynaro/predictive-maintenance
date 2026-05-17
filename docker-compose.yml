@@ -53,6 +53,7 @@ services:
       - ./database/postgres/002_seed_parameter_templates.sql:/docker-entrypoint-initdb.d/002_seed_parameter_templates.sql:ro
       - ./database/postgres/003_seed_device_types.sql:/docker-entrypoint-initdb.d/003_seed_device_types.sql:ro
       - ./database/postgres/004_device_parameter_kinds.sql:/docker-entrypoint-initdb.d/004_device_parameter_kinds.sql:ro
+      - ./database/postgres/005_metadata_templates.sql:/docker-entrypoint-initdb.d/005_metadata_templates.sql:ro
     networks:
       - pm_net
     restart: unless-stopped
