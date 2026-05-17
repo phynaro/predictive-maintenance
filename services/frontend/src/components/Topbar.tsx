@@ -127,7 +127,7 @@ export const Topbar: React.FC<TopbarProps> = ({ title, breadcrumb }) => {
               fontWeight: 500,
             }}
           >
-            {dataFresh ? 'LIVE' : wsConnected ? 'No data' : 'Disconnected'}
+            {dataFresh ? 'LIVE' : wsConnected ? 'Edge Disconnected' : 'Server Disconnected'}
           </span>
         </div>
       </div>
