@@ -31,11 +31,15 @@ from ..models import Device, PlcConnection, Site
 from ..mqtt_client import MQTTClient, get_mqtt_client
 from ..schemas import (
     ConfigPushResponse,
+    ConnectionTestAccepted,
+    ConnectionTestResult,
     PlcConnectionCreate,
     PlcConnectionResponse,
     PlcConnectionUpdate,
 )
 from ..services.config_publisher import push_site_config
+from ..services.edge_status_store import get_edge_status_store
+from ..services.test_store import get_test_store
 
 router = APIRouter(prefix="/plc-connections", tags=["plc-connections"])
 
@@ -237,3 +241,84 @@ async def push_config_for_connection(
         raise HTTPException(status_code=503, detail=str(exc))
 
     return {**result, "message": "Config published to edge"}
+
+
+@router.post(
+    "/{connection_id}/test",
+    response_model=ConnectionTestAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Trigger a connection test (ICMP + TCP) at the edge",
+)
+async def trigger_connection_test(
+    connection_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    mqtt: MQTTClient = Depends(get_mqtt_client),
+):
+    conn = await _get_or_404(connection_id, db)
+
+    # Resolve edge_id via the site
+    site_result = await db.execute(
+        select(Site).where(Site.id == conn.site_id)
+    )
+    site = site_result.scalar_one_or_none()
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found for this connection")
+
+    edge_status = get_edge_status_store().get(site.edge_id)
+    if edge_status is None or edge_status.status != "online" or edge_status.is_stale:
+        raise HTTPException(
+            status_code=503,
+            detail="Edge is offline or unreachable. Cannot run connection test.",
+        )
+
+    test_id = get_test_store().create(str(conn.host), conn.port)
+
+    published = mqtt.publish_test_command(
+        edge_id    = site.edge_id,
+        test_id    = test_id,
+        host       = str(conn.host),
+        port       = conn.port,
+        timeout_ms = conn.timeout_ms,
+    )
+    if not published:
+        raise HTTPException(status_code=503, detail="Failed to publish test command to MQTT broker")
+
+    return ConnectionTestAccepted(test_id=test_id)
+
+
+@router.get(
+    "/{connection_id}/test/{test_id}",
+    response_model=ConnectionTestResult,
+    summary="Poll for a connection test result",
+)
+async def get_connection_test_result(
+    connection_id: uuid.UUID,
+    test_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    await _get_or_404(connection_id, db)  # validate connection exists
+
+    entry = get_test_store().get(test_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Test not found or expired")
+
+    if entry.is_timed_out:
+        return ConnectionTestResult(
+            test_id = test_id,
+            status  = "timeout",
+            error   = "No response from edge within 30 s",
+        )
+
+    if entry.is_pending:
+        return ConnectionTestResult(test_id=test_id, status="pending")
+
+    r = entry.result
+    overall_ok = r.get("icmp_ok") and r.get("tcp_ok")
+    return ConnectionTestResult(
+        test_id    = test_id,
+        status     = "ok" if overall_ok else "failed",
+        icmp_ok    = r.get("icmp_ok"),
+        tcp_ok     = r.get("tcp_ok"),
+        latency_ms = r.get("latency_ms"),
+        error      = r.get("error"),
+    )
