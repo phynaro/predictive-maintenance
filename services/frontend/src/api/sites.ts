@@ -1,5 +1,5 @@
 import client from './client'
-import type { Site, SiteCreatePayload } from '../types'
+import type { EdgeStatus, Site, SiteCreatePayload } from '../types'
 
 export const sitesApi = {
   list: () =>
@@ -13,4 +13,9 @@ export const sitesApi = {
 
   delete: (id: string) =>
     client.delete(`/sites/${id}`).then((r) => r.data),
+
+  getEdgeStatus: (siteId: string) =>
+    client
+      .get<EdgeStatus>(`/sites/${siteId}/edge-status`)
+      .then((r) => r.data),
 }

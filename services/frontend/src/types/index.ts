@@ -55,6 +55,25 @@ export interface Site {
   edges?: Edge[]
 }
 
+export interface EdgeStatus {
+  edge_id: string
+  status: 'online' | 'offline' | 'unknown'
+  last_seen_at: string | null
+  is_stale: boolean
+  applied_config_version: number | null
+  active_devices: number | null
+  connected_plcs: number | null
+}
+
+export interface ConnectionTestResult {
+  test_id: string
+  status: 'pending' | 'ok' | 'failed' | 'timeout'
+  icmp_ok?: boolean
+  tcp_ok?: boolean
+  latency_ms?: number | null
+  error?: string | null
+}
+
 // ── Device Types ───────────────────────────────────────────────────────────────
 
 export interface DeviceType {
