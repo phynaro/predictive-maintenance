@@ -39,7 +39,6 @@ function mergeParameterReadings(
   deviceId: string,
   param: DeviceParameter,
   historical: ParameterReadings | undefined,
-  live: { value: number; ts: number; unit: string | null } | undefined,
 ): ParameterReadings {
   if (historical?.points.length) {
     return historical
@@ -49,9 +48,7 @@ function mergeParameterReadings(
     parameter_id: param.id,
     logical_name: param.logical_name,
     unit: param.unit ?? historical?.unit ?? null,
-    points: live
-      ? [{ ts: new Date(live.ts).toISOString(), value: live.value }]
-      : [],
+    points: [],
   }
 }
 
@@ -484,9 +481,6 @@ export const DeviceDetail: React.FC = () => {
   const historicalForChart = effectiveSelectedParam
     ? readingMap[effectiveSelectedParam]
     : undefined
-  const liveForChart = effectiveSelectedParam
-    ? deviceLive[effectiveSelectedParam]
-    : undefined
 
   const chartReadings = useMemo((): ParameterReadings | undefined => {
     if (!device || !paramForChart || !effectiveSelectedParam) return undefined
@@ -494,9 +488,8 @@ export const DeviceDetail: React.FC = () => {
       device.id,
       paramForChart,
       historicalForChart,
-      liveForChart,
     )
-  }, [device, paramForChart, effectiveSelectedParam, historicalForChart, liveForChart])
+  }, [device, paramForChart, effectiveSelectedParam, historicalForChart])
 
   const { data: plcConnections = [], isFetching: plcConnectionsFetching } = useQuery({
     queryKey: ['plc-connections', device?.site_id],

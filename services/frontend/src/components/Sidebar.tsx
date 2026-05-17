@@ -50,7 +50,8 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon, label, end }) => (
 
 export const Sidebar: React.FC = () => {
   const navigate = useNavigate()
-  const { activeSiteId, setActiveSiteId } = useAppStore()
+  const activeSiteId = useAppStore((s) => s.activeSiteId)
+  const setActiveSiteId = useAppStore((s) => s.setActiveSiteId)
 
   const { data: sites = [] } = useQuery({
     queryKey: ['sites'],

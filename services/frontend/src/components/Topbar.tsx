@@ -46,7 +46,8 @@ function Breadcrumbs({ breadcrumb }: { breadcrumb: string | BreadcrumbItem[] }) 
 const DATA_STALE_MS = 90_000   // 3 missed edge heartbeat cycles
 
 export const Topbar: React.FC<TopbarProps> = ({ title, breadcrumb }) => {
-  const { wsConnected, lastWsTs } = useAppStore()
+  const wsConnected = useAppStore((s) => s.wsConnected)
+  const lastWsTs = useAppStore((s) => s.lastWsTs)
 
   // WebSocket may be open but edge could be dead — treat as stale if no data for 90 s
   const dataFresh = wsConnected && !!lastWsTs && (Date.now() - lastWsTs) < DATA_STALE_MS
