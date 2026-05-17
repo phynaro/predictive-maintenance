@@ -11,6 +11,7 @@ WebSocket endpoint is at /ws/readings/{site_id}.
 
 from __future__ import annotations
 
+import asyncio as _asyncio
 import logging
 import sys
 from contextlib import asynccontextmanager
@@ -74,10 +75,28 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
     log.info("api.mqtt_ready", connected=mqtt.is_connected)
 
+    # Start TTL cleanup for connection test store (runs every 30 s)
+    from .services.test_store import get_test_store
+
+    async def _cleanup_loop() -> None:
+        store = get_test_store()
+        while True:
+            await _asyncio.sleep(30)
+            removed = store.purge_expired()
+            if removed:
+                log.debug("test_store.purged", count=removed)
+
+    cleanup_task = _asyncio.create_task(_cleanup_loop(), name="test-store-cleanup")
+
     yield   # ← app is running
 
     # Graceful shutdown
     log.info("api.shutting_down")
+    cleanup_task.cancel()
+    try:
+        await cleanup_task
+    except _asyncio.CancelledError:
+        pass
     await shutdown_mqtt_client()
     await engine.dispose()
     log.info("api.stopped")
