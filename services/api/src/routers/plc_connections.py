@@ -313,12 +313,17 @@ async def get_connection_test_result(
         return ConnectionTestResult(test_id=test_id, status="pending")
 
     r = entry.result
-    overall_ok = r.get("icmp_ok") and r.get("tcp_ok")
+    icmp_ok = r.get("icmp_ok")
+    tcp_ok  = r.get("tcp_ok")
+    overall_ok = icmp_ok is True and tcp_ok is True
+    error = r.get("error") or (
+        "incomplete result from edge" if icmp_ok is None or tcp_ok is None else None
+    )
     return ConnectionTestResult(
         test_id    = test_id,
         status     = "ok" if overall_ok else "failed",
-        icmp_ok    = r.get("icmp_ok"),
-        tcp_ok     = r.get("tcp_ok"),
+        icmp_ok    = icmp_ok,
+        tcp_ok     = tcp_ok,
         latency_ms = r.get("latency_ms"),
-        error      = r.get("error"),
+        error      = error,
     )

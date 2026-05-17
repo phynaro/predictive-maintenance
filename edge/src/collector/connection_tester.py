@@ -47,7 +47,7 @@ async def _ping(host: str, timeout_s: float) -> tuple[bool, Optional[float], Opt
             loop.run_in_executor(
                 None,
                 lambda: subprocess.run(
-                    ["ping", "-c", "3", "-W", str(wait), host],
+                    ["ping", "-c", "1", "-W", str(wait), host],
                     capture_output=True,
                     text=True,
                 ),

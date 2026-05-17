@@ -1141,6 +1141,11 @@ export const DeviceSetup: React.FC = () => {
               </button>
               <button
                 onClick={() => {
+                  // Clear any active polling intervals
+                  Object.values(pollRefs.current).forEach(clearInterval)
+                  pollRefs.current = {}
+                  setTestResults({})
+                  setTestIds({})
                   setStep('type')
                   setSelectedType(null)
                   setDeviceName('')
