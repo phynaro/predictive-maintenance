@@ -23,6 +23,8 @@ services:
       - ./config:/app/config:ro          # tag mapping YAML (read-only)
       - ./certs:/app/certs:ro            # TLS certs for MQTT
       - edge_cache:/app/data             # SQLite offline buffer + config cache
+    cap_add:
+      - NET_RAW          # required for ICMP ping in connection test
     restart: unless-stopped
     network_mode: host                   # needs direct access to PLC on plant LAN
 
