@@ -174,6 +174,9 @@ class ConfigSyncService:
             topic = f"{self._edge_id}/config"
             client.subscribe(topic, qos=1)
             log.info("config_sync.subscribed", topic=topic)
+            test_topic = f"{self._edge_id}/cmd/test-connection"
+            client.subscribe(test_topic, qos=1)
+            log.info("config_sync.subscribed", topic=test_topic)
         else:
             log.error("config_sync.connect_failed", rc=rc)
 
@@ -192,50 +195,93 @@ class ConfigSyncService:
         userdata: object,
         msg: paho.MQTTMessage,
     ) -> None:
-        """Process an incoming config message (called from paho thread)."""
-        if not msg.payload:
-            log.warning("config_sync.empty_payload")
-            return
+        if msg.topic == f"{self._edge_id}/cmd/test-connection":
+            self._handle_test_command(msg.payload)
+        else:
+            # Config topic — existing logic
+            if not msg.payload:
+                log.warning("config_sync.empty_payload")
+                return
+            try:
+                payload = json.loads(msg.payload.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                log.error("config_sync.invalid_json", error=str(exc))
+                return
+            if "config_version" not in payload or "devices" not in payload:
+                log.error(
+                    "config_sync.missing_required_fields",
+                    received_keys=list(payload.keys()),
+                )
+                return
+            incoming_version: int = payload["config_version"]
+            if incoming_version <= self._current_version:
+                log.debug(
+                    "config_sync.version_stale",
+                    incoming=incoming_version,
+                    current=self._current_version,
+                )
+                return
+            log.info(
+                "config_sync.new_config",
+                version=incoming_version,
+                previous=self._current_version,
+                device_count=len(payload.get("devices", [])),
+            )
+            self._current_version = incoming_version
+            if self._loop:
+                asyncio.run_coroutine_threadsafe(
+                    self._handle_new_config(payload, incoming_version),
+                    self._loop,
+                )
 
+    def _handle_test_command(self, payload: bytes) -> None:
+        """Called from paho thread — schedule the async test runner."""
         try:
-            payload = json.loads(msg.payload.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            log.error("config_sync.invalid_json", error=str(exc))
+            data = json.loads(payload.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            log.error("config_sync.test_command_invalid_json")
             return
 
-        # Validate required fields
-        if "config_version" not in payload or "devices" not in payload:
-            log.error(
-                "config_sync.missing_required_fields",
-                received_keys=list(payload.keys()),
-            )
+        test_id = data.get("test_id")
+        host    = data.get("host")
+        port    = int(data.get("port", 502))
+        timeout_ms = int(data.get("timeout_ms", 3000))
+
+        if not test_id or not host:
+            log.error("config_sync.test_command_missing_fields", data=data)
             return
 
-        incoming_version: int = payload["config_version"]
+        log.info("config_sync.test_command_received", test_id=test_id, host=host, port=port)
 
-        # Ignore stale retained messages (can happen on reconnect)
-        if incoming_version <= self._current_version:
-            log.debug(
-                "config_sync.version_stale",
-                incoming=incoming_version,
-                current=self._current_version,
-            )
-            return
-
-        log.info(
-            "config_sync.new_config",
-            version=incoming_version,
-            previous=self._current_version,
-            device_count=len(payload.get("devices", [])),
-        )
-        self._current_version = incoming_version
-
-        # Persist to SQLite cache + notify scheduler from the asyncio loop
         if self._loop:
             asyncio.run_coroutine_threadsafe(
-                self._handle_new_config(payload, incoming_version),
+                self._run_and_publish_test(test_id, host, port, timeout_ms),
                 self._loop,
             )
+
+    async def _run_and_publish_test(
+        self, test_id: str, host: str, port: int, timeout_ms: int
+    ) -> None:
+        from ..collector.connection_tester import run_connection_test
+        result = await run_connection_test(host, port, timeout_ms)
+
+        payload_str = json.dumps({"test_id": test_id, **result})
+
+        if self._client is not None:
+            self._client.publish(
+                f"{self._edge_id}/status/test-result",
+                payload_str,
+                qos=1,
+                retain=False,
+            )
+            log.info(
+                "config_sync.test_result_published",
+                test_id=test_id,
+                icmp_ok=result.get("icmp_ok"),
+                tcp_ok=result.get("tcp_ok"),
+            )
+        else:
+            log.error("config_sync.test_result_publish_failed_no_client", test_id=test_id)
 
     async def _handle_new_config(self, config: dict, version: int) -> None:
         """Async continuation: save to cache and call the change callback."""
